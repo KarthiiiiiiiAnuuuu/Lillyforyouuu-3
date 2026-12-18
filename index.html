@@ -1,0 +1,492 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Lily of languages</title>
+<meta name="claude:search" content="A 3D particle lily that glows, blooms into six recurved petals with stamens, then turns into rows of the words I love you written in dozens of languages. The camera flies into the flower's throat and pulls back out in a 30 second loop. Drag to turn the lily. Companion to a coded rose animation.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;1,500&family=Inter:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  /* Layout: full-bleed WebGL stage, caption pinned top-centre, slim transport bar pinned bottom-centre. */
+  :root {
+    --bg: #0a0314;
+    --ink: #fbe9f4;
+    --ink-dim: #c9a3bb;
+    --pink: #ff4fa3;
+    --glass: rgba(24, 8, 36, 0.62);
+    --line: rgba(255, 140, 200, 0.28);
+    --serif: "Playfair Display", Georgia, "Times New Roman", serif;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); overflow: hidden; }
+  canvas#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  canvas#stage:active { cursor: grabbing; }
+
+  #cap {
+    position: fixed; left: 0; right: 0; top: 0;
+    padding: calc(env(safe-area-inset-top, 0px) + 28px) max(16px, env(safe-area-inset-left, 0px)) 0 max(16px, env(safe-area-inset-right, 0px));
+    text-align: center; pointer-events: none; transition: opacity .4s linear;
+    text-shadow: 0 2px 18px rgba(10, 3, 20, .9);
+  }
+  #cap .pov { display: block; font-size: 11px; font-weight: 600; letter-spacing: .32em; color: var(--pink); margin-bottom: 10px; }
+  #cap p { margin: 0; font-family: var(--serif); font-weight: 500; font-size: clamp(18px, 4.6vw, 30px); line-height: 1.25; }
+  #cap p.big { font-style: italic; font-size: clamp(34px, 9.5vw, 60px); line-height: 1.1; color: #fff; margin: 2px 0; text-shadow: 0 0 22px rgba(255, 90, 170, .8), 0 2px 18px rgba(10, 3, 20, .9); }
+
+  #bar {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+    width: min(440px, calc(100% - 32px));
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  #bar button {
+    font: 600 12px/1 var(--sans); letter-spacing: .04em; color: var(--ink);
+    background: transparent; border: 1px solid var(--line); border-radius: 999px;
+    padding: 8px 14px; cursor: pointer; min-width: 64px;
+  }
+  #bar button:hover { background: rgba(255, 90, 170, .18); }
+  #bar button:focus-visible, #seek:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+  #seek { flex: 1; min-width: 0; accent-color: var(--pink); }
+  #hint { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 66px); text-align: center; font-size: 12px; color: var(--ink-dim); pointer-events: none; transition: opacity .6s; }
+  #err { pointer-events: none; position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--ink-dim); }
+</style>
+
+<canvas id="stage" aria-label="A glowing lily made of the words I love you in many languages"></canvas>
+
+<div id="cap">
+  <span class="pov">POV</span>
+  <p>I coded you a lily that says</p>
+  <p class="big">&ldquo;I love you&rdquo;</p>
+  <p>in <span id="n">many</span> languages.</p>
+</div>
+<div id="hint">Drag to turn the lily</div>
+<div id="bar">
+  <button id="play" type="button">Pause</button>
+  <input id="seek" type="range" min="0" max="30" step="0.01" value="0" aria-label="Timeline">
+  <button id="restart" type="button">Restart</button>
+</div>
+<div id="err">This page needs WebGL, which your browser did not provide.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  var LANGS = [
+    "I love you","Te quiero","Je t'aime","Ich liebe dich","Ti amo","Eu te amo","Ik hou van je","Jag älskar dig",
+    "Jeg elsker dig","Jeg elsker deg","Minä rakastan sinua","Kocham cię","Miluji tě","Ľúbim ťa","Szeretlek","Te iubesc",
+    "Σ' αγαπώ","Я тебя люблю","Я тебе кохаю","Обичам те","Волим те","Volim te","Seni seviyorum","אני אוהב אותך",
+    "أحبك","دوستت دارم","मैं तुमसे प्यार करता हूँ","আমি তোমাকে ভালোবাসি","مجھے تم سے محبت ہے","நான் உன்னை காதலிக்கிறேன்",
+    "నేను నిన్ను ప్రేమిస్తున్నాను","मी तुझ्यावर प्रेम करतो","હું તને પ્રેમ કરું છું","ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ","ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു","ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ",
+    "ฉันรักคุณ","Anh yêu em","Aku cinta kamu","Saya cinta padamu","Mahal kita","愛してる","我爱你","사랑해",
+    "Nakupenda","Ngiyakuthanda","Ndiyakuthanda","Ek is lief vir jou","Tá grá agam duit","Dw i'n dy garu di","Te amo",
+    "Ég elska þig","Ma armastan sind","Es tevi mīlu","Aš tave myliu","Të dua","მიყვარხარ","Ես քեզ սիրում եմ",
+    "Мен сені жақсы көремін","Би чамд хайртай","म तिमीलाई माया गर्छु","මම ඔබට ආදරෙයි","ချစ်တယ်","ខ្ញុំស្រលាញ់អ្នក",
+    "Aloha au iā ʻoe","Aroha ana ahau ki a koe","Mi amas vin","T'estimo","Maite zaitut","Quérote","Inħobbok",
+    "Mo nifẹ rẹ","እወድሃለሁ","Ina son ka","Waan ku jecelahay"
+  ];
+  var stage = "start";
+  function showErr(m) { var el = document.getElementById("err"); el.style.display = "flex"; el.textContent = "Could not draw the lily: " + m + " [step: " + stage + "]"; }
+  window.addEventListener("error", function (e) { showErr(e.message || "unknown error"); });
+  var N = LANGS.length;
+  document.getElementById("n").textContent = N;
+
+  var canvas = document.getElementById("stage");
+  var renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+  } catch (e) {
+    showErr(e && e.message ? e.message : "WebGL is unavailable");
+    return;
+  }
+  var DPR = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(DPR);
+
+  stage = "scene";
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(40, 1, 0.02, 60);
+
+  (function () {
+    var c = document.createElement("canvas"); c.width = 16; c.height = 512;
+    var g = c.getContext("2d");
+    var gr = g.createLinearGradient(0, 0, 0, 512);
+    gr.addColorStop(0, "#07020f"); gr.addColorStop(0.45, "#1a0830"); gr.addColorStop(1, "#08020f");
+    g.fillStyle = gr; g.fillRect(0, 0, 16, 512);
+    var bgTex = new THREE.CanvasTexture(c);
+    bgTex.minFilter = THREE.LinearFilter; bgTex.generateMipmaps = false;
+    scene.background = bgTex;
+  })();
+
+  function glowTexture() {
+    var c = document.createElement("canvas"); c.width = c.height = 128;
+    var g = c.getContext("2d");
+    var gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.25, "rgba(255,170,220,.65)");
+    gr.addColorStop(1, "rgba(255,80,170,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  }
+
+  /* ---------- Lily geometry: six recurved petals (3 outer, 3 inner) ---------- */
+  var PI = Math.PI, L = 1.9, TS = 200;
+  function buildTab(th0, th1, pw) {
+    var r = 0, y = 0, a = [];
+    for (var i = 0; i <= TS; i++) {
+      var s = i / TS, th = th0 + th1 * Math.pow(s, pw);
+      a.push([r, y, th]);
+      r += L * Math.sin(th) / TS; y += L * Math.cos(th) / TS;
+    }
+    return a;
+  }
+  var TABS = [buildTab(0.32, 1.85, 2.0), buildTab(0.2, 1.5, 2.0)];
+  function petalPt(pi, s, t, out) {
+    var set = pi % 2, tab = TABS[set];
+    var f = s * TS, i = Math.min(TS - 1, Math.floor(f)), k = f - i;
+    var A = tab[i], B = tab[i + 1];
+    var rho = A[0] + (B[0] - A[0]) * k, y = A[1] + (B[1] - A[1]) * k, th = A[2] + (B[2] - A[2]) * k;
+    var wmax = set ? 0.5 : 0.44;
+    var wd = wmax * Math.pow(Math.sin(PI * Math.pow(s, 0.7)), 0.85) + 0.03 * (1 - s);
+    var lat = t * wd;
+    var d = 0.8 * lat * lat + 0.022 * Math.sin(s * 20 + t * 2.5 + pi) * Math.abs(t);
+    var rho2 = rho - d * Math.cos(th), y2 = y + d * Math.sin(th);
+    var al = pi * PI / 3;
+    out[0] = rho2 * Math.cos(al) - lat * Math.sin(al);
+    out[1] = y2;
+    out[2] = rho2 * Math.sin(al) + lat * Math.cos(al);
+  }
+  function petalDelay(pi, s) { return (pi % 2) * 0.1 + s * 0.85; }
+
+  var group = new THREE.Group();
+  scene.add(group);
+
+  stage = "mesh";
+  var NU = 80, NV = 22, PER = (NU + 1) * (NV + 1);
+  var pos = new Float32Array(6 * PER * 3), uvs = new Float32Array(6 * PER * 2), gs = new Float32Array(6 * PER * 2);
+  var idx = new Uint16Array(6 * NU * NV * 6);
+  var tmp = [0, 0, 0], kp = 0, ku = 0, kg = 0, ki = 0;
+  for (var pi = 0; pi < 6; pi++) {
+    var base = pi * PER;
+    for (var i = 0; i <= NU; i++) {
+      for (var j = 0; j <= NV; j++) {
+        var s = i / NU, t = (j / NV) * 2 - 1;
+        petalPt(pi, s, t, tmp);
+        pos[kp++] = tmp[0]; pos[kp++] = tmp[1]; pos[kp++] = tmp[2];
+        uvs[ku++] = s * 1.2 + pi * 0.37; uvs[ku++] = j / NV;
+        gs[kg++] = petalDelay(pi, s); gs[kg++] = s;
+      }
+    }
+    for (var a = 0; a < NU; a++) {
+      for (var b = 0; b < NV; b++) {
+        var i0 = base + a * (NV + 1) + b, i1 = i0 + 1, i2 = i0 + NV + 1, i3 = i2 + 1;
+        idx[ki++] = i0; idx[ki++] = i2; idx[ki++] = i1;
+        idx[ki++] = i1; idx[ki++] = i2; idx[ki++] = i3;
+      }
+    }
+  }
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute("aGS", new THREE.BufferAttribute(gs, 2));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeVertexNormals();
+
+  stage = "texture";
+  function makeTexture() {
+    var W = 4096, H = 2048, rows = 32, rh = H / rows;
+    var c = document.createElement("canvas"); c.width = W; c.height = H;
+    var g = c.getContext("2d");
+    g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+    g.textBaseline = "middle";
+    var fs = Math.round(rh * 0.66);
+    g.font = "600 " + fs + "px system-ui, 'Segoe UI', 'Noto Sans', 'Arial Unicode MS', sans-serif";
+    for (var r = 0; r < rows; r++) {
+      var items = [], total = 0;
+      for (;;) {
+        var ph = Math.random() < 0.14 ? LANGS[0] : LANGS[(Math.random() * N) | 0];
+        var w = g.measureText(ph).width;
+        if (items.length && total + w + fs * 1.2 * (items.length + 1) > W) break;
+        items.push([ph, w]); total += w;
+      }
+      var gap = (W - total) / items.length, x = gap / 2;
+      for (var q = 0; q < items.length; q++) {
+        g.fillStyle = "rgba(255,255,255," + (0.55 + 0.45 * Math.random()).toFixed(2) + ")";
+        g.fillText(items[q][0], x, rh * (r + 0.5));
+        x += items[q][1] + gap;
+      }
+    }
+    var t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  }
+  var uniformsMesh = {
+    uTex: { value: makeTexture() }, uGrow: { value: 0 }, uText: { value: 0 }, uTime: { value: 0 }
+  };
+  var meshMat = new THREE.ShaderMaterial({
+    uniforms: uniformsMesh, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: [
+      "attribute vec2 aGS;",
+      "varying vec2 vUv; varying vec2 vGS; varying vec3 vN; varying vec3 vV;",
+      "void main(){ vUv=uv; vGS=aGS; vN=normalMatrix*normal; vec4 mv=modelViewMatrix*vec4(position,1.); vV=mv.xyz; gl_Position=projectionMatrix*mv; }"
+    ].join("\n"),
+    fragmentShader: [
+      "precision highp float;",
+      "uniform sampler2D uTex; uniform float uGrow,uText,uTime;",
+      "varying vec2 vUv; varying vec2 vGS; varying vec3 vN; varying vec3 vV;",
+      "float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }",
+      "void main(){",
+      "  float front=uGrow*1.04-vGS.x;",
+      "  if(front<0.) discard;",
+      "  float h=hash(floor(vec2(vUv.x*260.,vUv.y*70.)));",
+      "  if(h>uText*1.2-0.1) discard;",
+      "  vec3 N=normalize(vN); if(!gl_FrontFacing) N=-N;",
+      "  float lit=clamp(dot(N,normalize(-vV)),0.,1.);",
+      "  float t=texture2D(uTex,vUv).r;",
+      "  float s=vGS.y;",
+      "  vec3 petal=mix(vec3(.30,.03,.17),vec3(.85,.28,.6),s)*(.10+.22*lit);",
+      "  petal+=vec3(.35,.45,.05)*smoothstep(.18,0.,s)*.5;",
+      "  float vein=smoothstep(.07,0.,abs(vUv.y-.5));",
+      "  petal+=vec3(.5,.08,.3)*vein*.35;",
+      "  vec3 txt=mix(vec3(1.,.45,.78),vec3(1.,.92,.97),s)*t*(.7+.5*lit);",
+      "  vec3 col=petal+txt;",
+      "  col+=vec3(1.,.5,.8)*pow(1.-lit,2.)*.45;",
+      "  col+=vec3(1.,.7,.9)*smoothstep(.03,0.,front)*1.5;",
+      "  col*=1.-.45*smoothstep(3.,11.,length(vV));",
+      "  col*=mix(.55,1.,smoothstep(.3,1.5,length(vV)));",
+      "  gl_FragColor=vec4(col*.85,.65);",
+      "}"
+    ].join("\n")
+  });
+  group.add(new THREE.Mesh(geo, meshMat));
+
+  /* ---------- Particles: petals, stamens, stem, leaves ---------- */
+  stage = "particles";
+  var small = Math.min(window.innerWidth, window.innerHeight) < 700;
+  var PP = small ? 26000 : 40000;
+  var PA = [], CA = [], MA = [];
+  function put(x, y, z, r, g, b, delay, size, rose) {
+    PA.push(x, y, z); CA.push(r, g, b); MA.push(delay, Math.random(), size, rose);
+  }
+  var o = [0, 0, 0], n3;
+  for (n3 = 0; n3 < PP; n3++) {
+    var pi2 = (Math.random() * 6) | 0, s2 = Math.pow(Math.random(), 0.9), t2 = Math.random() * 2 - 1;
+    petalPt(pi2, s2, t2, o);
+    var jit = 0.016, wht = Math.pow(Math.random(), 3) * 0.6 + Math.pow(s2, 1.3) * 0.35 + Math.abs(t2) * 0.1;
+    var lime = s2 < 0.14 ? 0.5 : 0;
+    put(o[0] + (Math.random() - .5) * jit, o[1] + (Math.random() - .5) * jit, o[2] + (Math.random() - .5) * jit,
+        1.0 - lime * 0.3, 0.22 + 0.62 * wht + lime * 0.5, 0.55 + 0.4 * wht - lime * 0.3,
+        petalDelay(pi2, s2), 0.017 + Math.random() * 0.013, 1);
+  }
+  function stamen(len, bow, ang, anther) {
+    var cx = Math.cos(ang), cz = Math.sin(ang), q;
+    for (q = 0; q < 260; q++) {
+      var s = Math.random(), r = bow * Math.pow(s, 1.6);
+      put(r * cx + (Math.random() - .5) * 0.012, 0.05 + len * s - 0.12 * s * s, r * cz + (Math.random() - .5) * 0.012,
+          1.0, 0.85, 0.95, 0.5 + 0.3 * s, 0.014 + Math.random() * 0.008, 0);
+    }
+    var ex = bow * cx, ey = 0.05 + len - 0.12, ez = bow * cz;
+    for (q = 0; q < 520; q++) {
+      var f = Math.random();
+      put(ex + (Math.random() - .5) * 0.07, ey + (Math.random() - .5) * 0.22, ez + (Math.random() - .5) * 0.07,
+          anther[0], anther[1] * (0.8 + 0.2 * f), anther[2], 0.8, 0.018 + Math.random() * 0.012, 0);
+    }
+  }
+  for (var sk = 0; sk < 6; sk++) stamen(1.0 + Math.random() * 0.1, 0.34, sk * PI / 3 + 0.3, [1.0, 0.62, 0.15]);
+  stamen(1.25, 0.08, 0.0, [1.0, 0.8, 0.9]);
+
+  var stemCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.15, 0), new THREE.Vector3(0.1, -1.2, 0.05),
+    new THREE.Vector3(-0.12, -2.4, -0.04), new THREE.Vector3(0.06, -3.8, 0)
+  ]);
+  var tv = new THREE.Vector3(), sI;
+  for (sI = 0; sI < 4500; sI++) {
+    var st = Math.random(); stemCurve.getPoint(st, tv);
+    var ang = Math.random() * 2 * PI, rad = 0.032 * Math.sqrt(Math.random());
+    put(tv.x + Math.cos(ang) * rad, tv.y, tv.z + Math.sin(ang) * rad, 0.3, 0.95, 0.65, 0.2 + 0.5 * st, 0.016 + Math.random() * 0.01, 0);
+  }
+  function leaf(by, az, len, wid, droop) {
+    var dx = Math.cos(az) * 0.9, dy = 0.5, dz = Math.sin(az) * 0.9;
+    var dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
+    var sx = -dz, sz = dx, sy = 0.3, sl = Math.hypot(sx, sy, sz); sx /= sl; sy /= sl; sz /= sl;
+    stemCurve.getPoint((-by - 0.15) / 3.65, tv);
+    var bx = tv.x, bz = tv.z;
+    for (var q = 0; q < 1100; q++) {
+      var s = Math.random(), tt = Math.random() * 2 - 1;
+      var w = wid * Math.pow(Math.sin(PI * Math.pow(s, 0.6)), 0.9);
+      put(bx + dx * s * len + sx * tt * w,
+          by + dy * s * len + sy * tt * w - droop * s * s * len,
+          bz + dz * s * len + sz * tt * w,
+          0.25 + 0.2 * Math.abs(tt), 0.85 + 0.15 * Math.abs(tt), 0.6 + 0.2 * Math.abs(tt),
+          0.5 + 0.4 * s, 0.015 + Math.random() * 0.01, 0);
+    }
+  }
+  for (var lk = 0; lk < 8; lk++) leaf(-0.8 - lk * 0.33, lk * 2.4, 0.9 + (lk % 3) * 0.2, 0.09, 0.45);
+
+  stage = "particle-buffers";
+  var TOT = PA.length / 3;
+  var pgeo = new THREE.BufferGeometry();
+  pgeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(PA), 3));
+  pgeo.setAttribute("aColor", new THREE.BufferAttribute(new Float32Array(CA), 3));
+  pgeo.setAttribute("aMisc", new THREE.BufferAttribute(new Float32Array(MA), 4));
+  var uniformsP = {
+    uGrow: { value: 0 }, uText: { value: 0 }, uTime: { value: 0 }, uScale: { value: 1000 },
+    uBud: { value: new THREE.Vector3(0, 0.55, 0) }
+  };
+  var pmat = new THREE.ShaderMaterial({
+    uniforms: uniformsP, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: [
+      "attribute vec3 aColor; attribute vec4 aMisc;",
+      "uniform float uGrow,uText,uTime,uScale; uniform vec3 uBud;",
+      "varying vec3 vC; varying float vA;",
+      "void main(){",
+      "  float rnd=aMisc.y;",
+      "  float k=clamp((uGrow-aMisc.x*0.65)/0.35,0.,1.); k=k*k*(3.-2.*k);",
+      "  vec3 p=position;",
+      "  vec3 from=uBud+(p-uBud)*0.12+(vec3(fract(rnd*7.1),fract(rnd*13.7),fract(rnd*3.3))-.5)*0.25;",
+      "  p=mix(from,p,k);",
+      "  p+=0.012*vec3(sin(uTime*.7+rnd*31.),cos(uTime*.6+rnd*17.),sin(uTime*.5+rnd*23.));",
+      "  float tw=sin(uTime*(1.5+rnd*3.)+rnd*50.);",
+      "  vec4 mv=modelViewMatrix*vec4(p,1.);",
+      "  gl_PointSize=clamp(aMisc.z*(0.75+0.25*tw)*uScale/-mv.z,1.5,34.);",
+      "  gl_Position=projectionMatrix*mv;",
+      "  vC=aColor*(0.8+0.5*tw);",
+      "  vA=mix(1.,1.-uText*0.4,aMisc.w)*(0.5+0.5*k);",
+      "}"
+    ].join("\n"),
+    fragmentShader: [
+      "precision mediump float;",
+      "varying vec3 vC; varying float vA;",
+      "void main(){ float d=length(gl_PointCoord-.5); float a=smoothstep(.5,.0,d); a*=a;",
+      "  gl_FragColor=vec4(vC*vA*0.85,a); }"
+    ].join("\n")
+  });
+  group.add(new THREE.Points(pgeo, pmat));
+
+  stage = "glow";
+  var glowMat = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xff7ac0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false });
+  var glow = new THREE.Sprite(glowMat);
+  glow.position.set(0, 0.55, 0);
+  group.add(glow);
+
+  stage = "dust";
+  var dust = (function () {
+    var cnt = 900, a = new Float32Array(cnt * 3);
+    for (var i = 0; i < cnt; i++) {
+      var r = 2.2 + Math.random() * 9, th = Math.random() * 2 * PI, ph = Math.acos(2 * Math.random() - 1);
+      a[i * 3] = r * Math.sin(ph) * Math.cos(th);
+      a[i * 3 + 1] = r * Math.cos(ph) * 0.9 - 0.8;
+      a[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(a, 3));
+    var m = new THREE.PointsMaterial({ size: 0.09, map: glowTexture(), color: 0xffc4ea, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    var pts = new THREE.Points(g, m); scene.add(pts); return pts;
+  })();
+
+  /* ---------- Timeline ---------- */
+  stage = "timeline";
+  var T = 30;
+  function ease(x) { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }
+  function seg(t, a, b) { return ease((t - a) / (b - a)); }
+
+  var KT = [0, 6, 10, 14, 17.5, 21, 24, 27, 30];
+  var camCurve, tgtCurve;
+  function buildCurves() {
+    var asp = camera.aspect, th = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    var D = Math.max(5.3 / (2 * th), 3.6 / (2 * th * asp)) * 1.12;
+    var cp = [
+      [0, -0.4, D], [2.6, 0.9, D * 0.8], [-1.5, 2.4, 4.0], [0.8, 2.6, 2.0],
+      [0.0, 1.9, 0.3], [-0.1, 0.9, 0.12], [-2.0, 2.5, 3.5], [0.6, 0.0, D * 0.92], [0, -0.4, D]
+    ];
+    var tp = [
+      [0, -1.1, 0], [0, -0.6, 0], [0, 0.4, 0], [0, 0.5, 0],
+      [0.1, 0.4, 0], [0.4, 0.8, 0.3], [0, 0.3, 0], [0, -1.0, 0], [0, -1.1, 0]
+    ];
+    function mk(a) { return new THREE.CatmullRomCurve3(a.map(function (q) { return new THREE.Vector3(q[0], q[1], q[2]); })); }
+    camCurve = mk(cp); tgtCurve = mk(tp);
+  }
+  var tmpP = new THREE.Vector3(), tmpT = new THREE.Vector3();
+  function applyCamera(t) {
+    var i = 0;
+    while (i < KT.length - 2 && t >= KT[i + 1]) i++;
+    var f = (t - KT[i]) / (KT[i + 1] - KT[i]);
+    f = 0.5 * f + 0.5 * ease(f);
+    var s = (i + f) / (KT.length - 1);
+    camCurve.getPoint(s, tmpP); tgtCurve.getPoint(s, tmpT);
+    camera.position.copy(tmpP);
+    camera.lookAt(tmpT);
+  }
+
+  var curW = 0, curH = 0;
+  function resize() {
+    var w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
+    curW = w; curH = h;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    uniformsP.uScale.value = (h * DPR) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    buildCurves();
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  stage = "interaction";
+  var yaw = 0, dragging = false, lastX = 0;
+  canvas.addEventListener("pointerdown", function (e) {
+    dragging = true; lastX = e.clientX;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    document.getElementById("hint").style.opacity = 0;
+  });
+  canvas.addEventListener("pointermove", function (e) { if (dragging) { yaw += (e.clientX - lastX) * 0.006; lastX = e.clientX; } });
+  function endDrag() { dragging = false; }
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var playing = !reduce, time = reduce ? 9.5 : 0;
+  var playBtn = document.getElementById("play"), seek = document.getElementById("seek"), cap = document.getElementById("cap");
+  function setPlay(v) { playing = v; playBtn.textContent = v ? "Pause" : "Play"; }
+  setPlay(playing);
+  playBtn.addEventListener("click", function () { setPlay(!playing); });
+  document.getElementById("restart").addEventListener("click", function () { time = 0; setPlay(true); });
+  seek.addEventListener("input", function () { time = parseFloat(seek.value); });
+  setTimeout(function () { document.getElementById("hint").style.opacity = 0; }, 7000);
+
+  var last = performance.now();
+  function frame() {
+    try { frame2(); } catch (e) { showErr((e && e.message) || "error"); return; }
+    requestAnimationFrame(frame);
+  }
+  function frame2() {
+    var now = performance.now();
+    stage = "frame";
+    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    var cw = canvas.clientWidth, ch = canvas.clientHeight;
+    if (cw && ch && (cw !== curW || ch !== curH)) resize();
+    if (!isFinite(dt) || dt < 0) dt = 0;
+    if (playing) { time += dt; if (time >= T) time -= T; }
+    if (!isFinite(time)) time = 0;
+    var t = time;
+
+    uniformsP.uGrow.value = uniformsMesh.uGrow.value = seg(t, 1, 6.5) * (1 - seg(t, 26, 29.5));
+    uniformsP.uText.value = uniformsMesh.uText.value = seg(t, 5.5, 10.5) * (1 - seg(t, 24.5, 28.5));
+    uniformsP.uTime.value = uniformsMesh.uTime.value = now / 1000;
+
+    var gr = uniformsP.uGrow.value;
+    glowMat.opacity = 0.25 + 0.75 * (1 - seg(gr, 0.05, 0.6));
+    var pulse = 1 + 0.06 * Math.sin(now / 420);
+    var gsz = (1.3 + 0.5 * (1 - gr)) * pulse;
+    glow.scale.set(gsz, gsz, 1);
+
+    group.rotation.y = t * 0.22 + yaw;
+    dust.rotation.y = now / 40000;
+    applyCamera(t);
+
+    cap.style.opacity = t < 16 ? 1 - seg(t, 7, 9) : seg(t, 26, 28);
+    if (playing) seek.value = t;
+
+    stage = "render";
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body></html>
